@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RyoTube</title>
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #0f0f0f;
+    color: white;
+}
+
+header {
+    background: #181818;
+    padding: 12px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 20px;
+    font-weight: bold;
+    border-bottom: 1px solid #333;
+}
+
+.logo {
+    background: red;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 8px;
+}
+
+.container {
+    padding: 12px;
+    max-width: 900px;
+    margin: auto;
+}
+
+/* Centers and narrows the top controls */
+.center-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 30px;
+    margin-top: 10px;
+}
+
+input, button {
+    width: 100%;
+    padding: 10px;
+    margin-top: 8px;
+    border-radius: 6px;
+    border: none;
+    box-sizing: border-box;
+}
+
+input {
+    background: #333;
+    color: white;
+}
+
+button {
+    background: #ff0000;
+    color: white;
+    cursor: pointer;
+    font-weight: bold;
+    transition: 0.2s;
+}
+
+button:hover {
+    background: #cc0000;
+}
+
+/* Specific sizing for Search and Upload */
+.search {
+    max-width: 400px; /* Shorter search bar */
+    margin-bottom: 0; 
+}
+
+.upload {
+    background: #202020;
+    padding: 20px;
+    border-radius: 8px;
+    width: 100%;
+    max-width: 400px; /* Shorter upload box */
+    text-align: center;
+    border: 1px solid #333;
+}
+
+.video-card {
+    background: #202020;
+    padding: 15px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+video {
+    width: 100%;
+    border-radius: 6px;
+    background: black;
+}
+
+.title {
+    font-size: 18px;
+    margin-top: 10px;
+    font-weight: bold;
+}
+
+.controls {
+    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.small {
+    background: #383838;
+    padding: 6px 12px;
+    font-size: 12px;
+    width: auto;
+}
+
+.comment-box {
+    margin-top: 15px;
+    border-top: 1px solid #333;
+    padding-top: 10px;
+}
+
+.comment {
+    font-size: 13px;
+    color: #bbb;
+    margin-top: 6px;
+    padding-left: 5px;
+    border-left: 2px solid #ff0000;
+}
+
+.playlist {
+    background: #151515;
+    padding: 8px;
+    border-radius: 6px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: #aaa;
+}
+
+.empty {
+    text-align: center;
+    color: #777;
+    margin-top: 60px;
+    font-style: italic;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">れ</div>
+    RyoTube
+</header>
+
+<div class="container">
+
+    <div class="center-wrapper">
+        <input class="search" id="searchBox" placeholder="Search your videos...">
+
+        <div class="upload">
+            <b style="font-size: 1.1em;">Upload New Video</b>
+            <input id="videoTitle" placeholder="Enter video title">
+            <input type="file" id="videoFile" accept="video/*">
+            <button id="uploadBtn">Upload to Library</button>
+        </div>
+    </div>
+
+    <div id="videoList"></div>
+
+</div>
+
+<script>
+let db;
+const open = indexedDB.open("MiniTubeDB", 2);
+
+open.onupgradeneeded = e => {
+    db = e.target.result;
+    if (!db.objectStoreNames.contains("videos")) {
+        db.createObjectStore("videos", { keyPath: "id", autoIncrement: true });
+    }
+};
+
+open.onsuccess = e => {
+    db = e.target.result;
+    refresh();
+};
+
+function refresh() {
+    const list = document.getElementById("videoList");
+    list.innerHTML = "";
+    const tx = db.transaction("videos", "readonly");
+    const store = tx.objectStore("videos");
+
+    store.openCursor(null, "prev").onsuccess = e => {
+        const cursor = e.target.result;
+        if (cursor) {
+            showVideo(cursor.value);
+            cursor.continue();
+        } else {
+            if (list.innerHTML === "") {
+                list.innerHTML = "<div class='empty'>No videos found in your library.</div>";
+            }
+        }
+    };
+}
+
+document.getElementById("uploadBtn").onclick = () => {
+    const title = document.getElementById("videoTitle").value;
+    const file = document.getElementById("videoFile").files[0];
+
+    if (!title || !file) return alert("Please provide a title and select a video file.");
+
+    const tx = db.transaction("videos", "readwrite");
+    tx.objectStore("videos").add({
+        title,
+        file,
+        likes: 0,
+        comments: [],
+        playlist: "None",
+        progress: 0
+    });
+
+    tx.oncomplete = () => {
+        document.getElementById("videoTitle").value = "";
+        document.getElementById("videoFile").value = "";
+        refresh();
+    };
+};
+
+function showVideo(data) {
+    const url = URL.createObjectURL(data.file);
+    const card = document.createElement("div");
+    card.className = "video-card";
+
+    const video = document.createElement("video");
+    video.controls = true;
+    video.src = url;
+    video.currentTime = data.progress || 0;
+    video.ontimeupdate = () => saveProgress(data.id, video.currentTime);
+
+    const title = document.createElement("div");
+    title.className = "title";
+    title.innerText = data.title;
+
+    const controls = document.createElement("div");
+    controls.className = "controls";
+
+    const like = document.createElement("button");
+    like.className = "small";
+    like.innerText = "❤️ " + data.likes;
+    like.onclick = () => { data.likes++; update(data); };
+
+    const del = document.createElement("button");
+    del.className = "small";
+    del.innerText = "Delete";
+    del.onclick = () => { if(confirm("Delete this video?")) remove(data.id); };
+
+    const rename = document.createElement("button");
+    rename.className = "small";
+    rename.innerText = "Rename";
+    rename.onclick = () => {
+        const t = prompt("New title", data.title);
+        if (t) { data.title = t; update(data); }
+    };
+
+    const playlist = document.createElement("button");
+    playlist.className = "small";
+    playlist.innerText = "Playlist";
+    playlist.onclick = () => {
+        const p = prompt("Playlist name", data.playlist);
+        if (p) { data.playlist = p; update(data); }
+    };
+
+    controls.append(like, rename, playlist, del);
+
+    const playlistLabel = document.createElement("div");
+    playlistLabel.className = "playlist";
+    playlistLabel.innerText = "Playlist: " + data.playlist;
+
+    const commentBox = document.createElement("div");
+    commentBox.className = "comment-box";
+
+    const commentInput = document.createElement("input");
+    commentInput.placeholder = "Write a comment...";
+
+    const commentBtn = document.createElement("button");
+    commentBtn.innerText = "Post Comment";
+    commentBtn.onclick = () => {
+        if (commentInput.value) {
+            data.comments.push(commentInput.value);
+            update(data);
+        }
+    };
+
+    commentBox.append(commentInput, commentBtn);
+
+    const commentsArea = document.createElement("div");
+    data.comments.forEach(c => {
+        const div = document.createElement("div");
+        div.className = "comment";
+        div.innerText = c;
+        commentsArea.appendChild(div);
+    });
+
+    card.append(video, title, controls, playlistLabel, commentBox, commentsArea);
+    document.getElementById("videoList").appendChild(card);
+}
+
+function update(data) {
+    const tx = db.transaction("videos", "readwrite");
+    tx.objectStore("videos").put(data);
+    tx.oncomplete = refresh;
+}
+
+function remove(id) {
+    const tx = db.transaction("videos", "readwrite");
+    tx.objectStore("videos").delete(id);
+    tx.oncomplete = refresh;
+}
+
+function saveProgress(id, time) {
+    const tx = db.transaction("videos", "readwrite");
+    const store = tx.objectStore("videos");
+    store.get(id).onsuccess = e => {
+        const data = e.target.result;
+        if (data) {
+            data.progress = time;
+            store.put(data);
+        }
+    };
+}
+
+document.getElementById("searchBox").oninput = function() {
+    const q = this.value.toLowerCase();
+    document.querySelectorAll(".video-card").forEach(v => {
+        const title = v.querySelector(".title").innerText.toLowerCase();
+        v.style.display = title.includes(q) ? "block" : "none";
+    });
+};
+</script>
+
+</body>
+</html>
